@@ -1,5 +1,8 @@
 name: Historical research (NSE)
 on:
+  push:
+    paths:
+      - '.github/workflows/historical-research.yml'
   workflow_dispatch:
     inputs:
       sessions:
@@ -23,7 +26,7 @@ jobs:
           python-version: '3.11'
       - name: Validate and collect
         env:
-          SESSION_INPUT: ${{ inputs.sessions }}
+          SESSION_INPUT: ${{ inputs.sessions || '2026-11-27' }}
           SPLIT: ${{ inputs.split }}
         run: |
           mkdir -p data
