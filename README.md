@@ -16,20 +16,22 @@ Research project for long NIFTY 50 and SENSEX index options (CE/PE), held for at
 4. Point-in-time global market and news intelligence.
 5. Walk-forward backtesting, stress testing, and paper trading.
 
-## Proposed repository layout
+## Repository layout
 ```
 docs/          research, hypotheses and architecture
-configs/       versioned experiment settings
-src/           data, features, pricing, strategies and backtest code
+jackpot/       implemented data, features, strategies and backtest code
 tests/         deterministic unit and integration tests
 experiments/   experiment manifests and reproducible summaries
-reports/       aggregate results and limitations
+AGENTS.md      agent operating instructions
 ```
 
 GitHub Issues track work; link each experiment to its issue, configuration, data version and commit. Store licensed/raw market data and credentials outside Git. Never commit API keys, access tokens, personal data or restricted vendor data.
 
 ## Research guardrails
 Track exact exchange, underlying, expiry, strike and option type across sessions. Use only data available at decision time; account for publication delays. Simulate executable bid/ask, gap fills, taxes, fees, slippage and ambiguous intrabar order. Use chronological splits with purging/embargo for overlapping positions, matched controls, and a locked holdout. Evaluate realized return, target hit rate, expectancy, drawdown and tail losses, not just win rate.
+
+## Handover to Dot
+Start with [AGENTS.md](AGENTS.md), [handover notes](docs/handover.md), and [EXP-001 experiment ledger](experiments/EXP-001.md). These contain the current evidence, limitations, priorities, and continuation instructions.
 
 ## Status
 V0.1 research code is implemented. Eight deterministic unit tests passed and the first real NSE archive audit validated 1,478 NIFTY option contract-session records on 2026-11-27. The initial 65-session NIFTY experiment (July–September 2026) was submitted to GitHub Actions; see its actual result before drawing any conclusions. No validated edge, live orders or deployment.
