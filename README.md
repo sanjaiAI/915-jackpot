@@ -32,7 +32,15 @@ GitHub Issues track work; link each experiment to its issue, configuration, data
 Track exact exchange, underlying, expiry, strike and option type across sessions. Use only data available at decision time; account for publication delays. Simulate executable bid/ask, gap fills, taxes, fees, slippage and ambiguous intrabar order. Use chronological splits with purging/embargo for overlapping positions, matched controls, and a locked holdout. Evaluate realized return, target hit rate, expectancy, drawdown and tail losses, not just win rate.
 
 ## Status
-Initial research hypotheses only. No historical backtest, validated edge, live orders or deployment yet.
+V0.1 research code is implemented. Eight deterministic unit tests passed and the first real NSE archive audit validated 1,478 NIFTY option contract-session records on 2026-11-27. The initial 65-session NIFTY experiment (July–September 2026) was submitted to GitHub Actions; see its actual result before drawing any conclusions. No validated edge, live orders or deployment.
+
+- [Implementation and commands](docs/implementation-v0.1.md)
+- [NSE sample audit](https://github.com/sanjaiAI/915-jackpot/actions/runs/48801360352)
+- [Unit tests](https://github.com/sanjaiAI/915-jackpot/actions/runs/48801360108)
+- [Initial multi-session experiment](https://github.com/sanjaiAI/915-jackpot/actions/runs/48801530548)
+- [Manual historical workflow](https://github.com/sanjaiAI/915-jackpot/actions/workflows/historical-research.yml)
+
+The EOD baseline does not implement intraday entries, fair-value/IV filters, or point-in-time global/news features. Raw data is not published. Use official exchange session calendars and authorized data sources.
 
 ## Data/reference starting points
 - [DhanHQ API](https://developer.dhanhq.co/)
