@@ -120,6 +120,8 @@ def simulate(signal_bar, by, sessions, horizon=3,target=.5,stop=.3,slip=.01,cost
     Missing contract bars -> censored, never skip to a later executable date.
     Calendar completeness is caller's responsibility.
     """
+    if not (0 <= slip < 1 and 0 <= cost_pct < 1 and 0 < stop < 1 and target > 0 and horizon >= 1):
+        raise ValueError("Invalid simulation parameters")
     d=signal_bar.session
     idx=sessions.index(d)
     if idx+1>=len(sessions):
@@ -132,7 +134,8 @@ def simulate(signal_bar, by, sessions, horizon=3,target=.5,stop=.3,slip=.01,cost
     if entry.lot!=signal_bar.lot:
         return {"status":"censored","reason":"lot_change"}
     price=entry.open*(1+slip)
-    upper=price*(1+target); lower=price*(1-stop)
+    upper=price*(1+target+cost_pct)/(1-slip)
+    lower=price*(1-stop+cost_pct)/(1-slip)
     mfe=-1.; mae=math.inf; gap=None
     for n in range(1,horizon+1):
         i=idx+1+n
@@ -186,6 +189,8 @@ def discover(bars,horizon=3,slip=.01):
             **{f"days_to_{t}":next((i+1 for i,v in enumerate(highs) if v>=t/100),None) for t in (50,75,100,150)})
 
 def backtest(bars,strategy,horizon,target,stop,capital=100000,risk=.01,slip=.01,cost=.01):
+    if not (capital>0 and 0<risk<=1):
+        raise ValueError("Invalid capital or risk")
     by,dates=index_bars(bars); out=[]; blocked_until=None; equity=capital
     # Globally one concurrent position (NIFTY and SENSEX correlated).
     for b,f in sorted(candidates(bars,strategy),key=lambda x:(x[0].session,x[0].key)):
