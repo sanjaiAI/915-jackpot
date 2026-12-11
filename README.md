@@ -34,7 +34,7 @@ Track exact exchange, underlying, expiry, strike and option type across sessions
 Start with [AGENTS.md](AGENTS.md), [handover notes](docs/handover.md), and [EXP-001 experiment ledger](experiments/EXP-001.md). These contain the current evidence, limitations, priorities, and continuation instructions.
 
 ## Status
-V0.1 research code is implemented. Eight deterministic unit tests passed and the first real NSE archive audit validated 1,478 NIFTY option contract-session records on 2026-11-27. The initial 65-session NIFTY experiment (July–September 2026) was submitted to GitHub Actions; see its actual result before drawing any conclusions. No validated edge, live orders or deployment.
+V0.1 research code is implemented. Eight deterministic unit tests passed and the first real NSE archive audit validated 1,478 NIFTY option contract-session records on 2026-11-27. The initial 65-session NIFTY experiment (July–September 2026, EXP-001) completed successfully on GitHub Actions: 65 validated sessions, 58,230 contract/session bars, with negative strategy results overall (S2 negative in both splits; the one positive development cell, S1-50, reversed in holdout; S3 zero trades). See [EXP-001](experiments/EXP-001.md) for the full recorded outcome. No validated edge, live orders or deployment.
 
 - [Implementation and commands](docs/implementation-v0.1.md)
 - [NSE sample audit](https://github.com/sanjaiAI/915-jackpot/actions/runs/48801360352)
