@@ -1,6 +1,6 @@
 # Builder brief — Round 1 (for ChatGPT)
 
-You are the Builder (brain) for **915-jackpot**: long NIFTY/SENSEX index options held at least one overnight session, +50%/+100% premium targets, 1/2/3/5 trading-day horizons. Gemini will challenge your strategy. Muse handles infra, data, experiment execution, and relay — you design strategy only.
+You are the Builder (brain) for **915-jackpot**: long NIFTY/SENSEX index options held at least one overnight session, +50%/+100% premium targets, 1/2/3/5 trading-day horizons. Muse will challenge your strategy (Challenger charter: `docs/challenger-charter.md`) and also handles infra, data, experiment execution, and relay — you design strategy only.
 
 Read first (Muse will relay the exact texts): `README.md`, `docs/research-plan.md`, `docs/handover.md`, `experiments/EXP-001.md`.
 
@@ -24,7 +24,7 @@ Pre-register **one primary hypothesis** as an exact, frozen, testable spec. Star
 2. **Frozen rule table** — signal definition (deterministic, computable), entry timing/price convention, strike/DTE selection, target/stop/exit rules, position limits, no-trade conditions.
 3. **Declared search space** — every parameter and its allowed values, fixed now.
 4. **Failure modes** — conditions where this loses, and how the experiment exposes them.
-5. **Falsification tests** — pass/fail tests Gemini can run against the experiment ledger.
+5. **Falsification tests** — pass/fail tests the Challenger can run against the experiment ledger.
 6. **What you are NOT claiming** — honest limits before data is seen.
 
-End with: `STATUS: READY FOR CHALLENGE`. Muse commits your text verbatim; Gemini challenges that exact version.
+End with: `STATUS: READY FOR CHALLENGE`. Muse commits your text verbatim and, as Challenger, issues a `VERDICT: BLOCKED` / `VERDICT: READY` on that exact version's commit SHA — written before that version's backtest results are seen. Advancement requires `READY` plus the owner's explicit finalization naming the SHA.

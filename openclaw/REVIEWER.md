@@ -1,3 +1,5 @@
+> **SUPERSEDED 2026-12-12:** owner decision — Muse replaces Gemini as Challenger; the Gemini reviewer agent is retired. Current charter: `docs/challenger-charter.md`. Retained for history.
+
 # Gemini Challenger — OpenClaw reviewer scope (DRAFT, not deployed)
 
 Owner direction (2026-12-11): use Gemini as reviewer/Challenger for 915-jackpot. Deployment stays **OpenClaw only**, so the recommended shape is a Gemini-powered reviewer agent inside OpenClaw — not a GitHub Actions agent.
