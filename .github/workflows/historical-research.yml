@@ -1,0 +1,55 @@
+name: Historical research (NSE)
+on:
+  workflow_dispatch:
+    inputs:
+      sessions:
+        description: 'Verified exchange session dates, space separated (YYYY-MM-DD)'
+        required: true
+        default: '2026-11-27'
+      split:
+        description: 'Chronological holdout start; leave blank for data-only audit'
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  historical:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate and collect
+        env:
+          SESSION_INPUT: ${{ inputs.sessions }}
+          SPLIT: ${{ inputs.split }}
+        run: |
+          mkdir -p data
+          python - <<'PY'
+          from datetime import date
+          from pathlib import Path
+          import os
+          sessions=sorted({date.fromisoformat(x).isoformat() for x in os.environ["SESSION_INPUT"].split()})
+          if not sessions or len(sessions)>1000:
+              raise ValueError("Supply 1 to 1000 verified sessions")
+          Path("data/sessions.txt").write_text("\n".join(sessions))
+          PY
+          python -m jackpot collect-nse data/sessions.txt data/raw/nse
+          python -m jackpot normalize NSE data/raw/nse data/nifty.csv
+          python - <<'PY'
+          from jackpot.research import load
+          from pathlib import Path
+          bars=load("data/nifty.csv")
+          sessions={b.session.isoformat() for b in bars}
+          assert sessions==set(Path("data/sessions.txt").read_text().split())
+          print("Validated sessions:",len(sessions),"contract/session bars:",len(bars))
+          PY
+          if [ -n "$SPLIT" ]; then
+            python -m jackpot research data/nifty.csv data/sessions.txt reports/local/nifty --split "$SPLIT"
+            cat reports/local/nifty/summary.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: No raw data publication
+        if: always()
+        run: rm -rf data reports/local
