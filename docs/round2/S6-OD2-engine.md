@@ -67,11 +67,19 @@ Archive loaders (`jackpot/s6_data.py`) read the fewg-vm recorded-data layout
 
 JSON side inputs: `sessions.json` (`[{"date": "...", "kind": "regular"}]`),
 `expiries.json` (list of expiry dates — the frozen NSE map, spec §4),
-`lot_tick.json` (`[{"effective_from", "lot", "tick"}]`), `fees.json`
-(components with `side`, `rate_pct` of turnover and/or `flat`, optional
-`cap`, `gst_applies`; plus `gst_pct`; components rounded to paise by
-default). Optional `contracts.json` / `listed_strikes.json` enable
-determinate contract rejection (funnel step 4).
+`lot_tick.json` (expiry-keyed ranges
+`[{"expiry_from", "expiry_to", "lot", "tick"}]`; the legacy
+`effective_from` key is accepted as `expiry_from`. Lot lookup is by
+selected expiry because NSE lot revisions apply per contract — e.g.
+the 2025-01-30 monthly kept lot 25 inside the lot-75 range), `fees.json`
+(either flat `components`, or date-effective `regimes`
+`[{"from", "to", "components"}]` selected by leg execution date;
+components carry `side`, `rate_pct` of turnover and/or `flat`, optional
+`cap`, `gst_applies`, and `rounding` in
+`ceil_rupee|ceil_paisa|half_up_paisa|none`; plus `gst_pct` and
+`gst_rounding`). Frozen production inputs live in `docs/round2/frozen/`
+(provenance there). Optional `contracts.json` / `listed_strikes.json`
+enable determinate contract rejection (funnel step 4).
 
 ## Execution semantics (as implemented)
 
@@ -98,7 +106,7 @@ determinate contract rejection (funnel step 4).
 
 ## Verification status
 
-- `python3 -m unittest discover tests`: 29 tests pass (21 new S6 + 8 legacy).
+- `python3 -m unittest discover tests`: 32 tests pass (24 S6 + 8 legacy; includes fee-regime/rounding and expiry-keyed lot tests added with the frozen inputs).
 - Synthetic end-to-end CLI dry-run (fabricated archive in `/tmp`, both
   modes): ledger/report structure verified; counts mode contains no P&L or
   exit-reason fields. **No real-data P&L has been run.** Development P&L

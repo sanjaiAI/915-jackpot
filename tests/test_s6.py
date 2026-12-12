@@ -3,6 +3,7 @@ import unittest
 from datetime import date, timedelta
 
 from jackpot.s6 import (Bar, EngineInputs, FeeComponent, FeeSchedule, LotTick,
+                        lot_tick_for_expiry,
                         Session, build_expiry_list, build_report, censoring,
                         kill_rule, ledger_rows, phase_b_gate, run_engine,
                         select_expiry, select_strike, COUNTS_FIELDS)
@@ -265,6 +266,59 @@ def many_trades(n_entries, exit_open=102.0, bad_entry_days=(), unresolved_days=(
             exit_bars(exec_open=exit_open, omit=omit))
     inp = world(sessions, spot, options, expiries=expiries, h=0.0, tick=0.5)
     return run_engine(inp, days[0], days[n_entries - 1])
+
+
+class TestFeeRegimesAndLotByExpiry(unittest.TestCase):
+    def regime_fees(self):
+        return FeeSchedule.from_json({
+            "gst_pct": 18.0, "gst_rounding": "ceil_paisa",
+            "regimes": [
+                {"from": "2023-01-01", "to": "2024-09-30", "components": [
+                    {"name": "brokerage", "side": "both", "flat": 20.0,
+                     "gst_applies": True, "rounding": "none"},
+                    {"name": "stt", "side": "sell", "rate_pct": 0.0625,
+                     "rounding": "ceil_rupee"}]},
+                {"from": "2024-10-01", "to": None, "components": [
+                    {"name": "brokerage", "side": "both", "flat": 20.0,
+                     "gst_applies": True, "rounding": "none"},
+                    {"name": "stt", "side": "sell", "rate_pct": 0.10,
+                     "rounding": "ceil_rupee"}]}]})
+
+    def test_regime_selected_by_leg_date(self):
+        fees = self.regime_fees()
+        # turnover 100*25=2500: STT 0.0625% = 1.5625 -> ceil rupee 2.0
+        early = fees.charges("sell", 100.0, 25, day=date(2024, 6, 3))
+        self.assertEqual(early["stt"], 2.0)
+        # STT 0.10% = 2.5 -> ceil rupee 3.0
+        late = fees.charges("sell", 100.0, 25, day=date(2025, 6, 2))
+        self.assertEqual(late["stt"], 3.0)
+        # GST 18% of brokerage 20 = 3.6 exact
+        self.assertEqual(early["gst"], 3.6)
+        self.assertEqual(early["total"], 20.0 + 2.0 + 3.6)
+
+    def test_regime_requires_day_and_coverage(self):
+        fees = self.regime_fees()
+        with self.assertRaises(ValueError):
+            fees.charges("sell", 100.0, 25)
+        with self.assertRaises(ValueError):
+            fees.charges("sell", 100.0, 25, day=date(2022, 6, 1))
+
+    def test_lot_by_expiry_with_single_expiry_override(self):
+        table = [
+            LotTick(date(2023, 1, 1), 50, 0.05, expiry_to=date(2024, 4, 25)),
+            LotTick(date(2024, 4, 26), 25, 0.05, expiry_to=date(2025, 1, 30)),
+            LotTick(date(2025, 1, 2), 75, 0.05, expiry_to=date(2025, 12, 30)),
+            LotTick(date(2025, 1, 30), 25, 0.05, expiry_to=date(2025, 1, 30)),
+            LotTick(date(2026, 1, 6), 65, 0.05),
+        ]
+        self.assertEqual(lot_tick_for_expiry(table, date(2024, 4, 25)).lot, 50)
+        self.assertEqual(lot_tick_for_expiry(table, date(2024, 5, 2)).lot, 25)
+        self.assertEqual(lot_tick_for_expiry(table, date(2025, 1, 23)).lot, 75)
+        # Jan-2025 monthly kept lot 25 (NSE/FAOP/64625 annexure)
+        self.assertEqual(lot_tick_for_expiry(table, date(2025, 1, 30)).lot, 25)
+        self.assertEqual(lot_tick_for_expiry(table, date(2025, 12, 30)).lot, 75)
+        self.assertEqual(lot_tick_for_expiry(table, date(2026, 1, 6)).lot, 65)
+        self.assertIsNone(lot_tick_for_expiry(table, date(2022, 1, 6)))
 
 
 if __name__ == "__main__":

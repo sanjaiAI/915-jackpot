@@ -156,8 +156,12 @@ def load_inputs(archive: Path, sessions_path: Path, expiry_map_path: Path,
     sessions = [Session(day=date.fromisoformat(s["date"]), kind=s.get("kind", "regular"))
                 for s in json.loads(sessions_path.read_text())]
     expiries = [date.fromisoformat(e) for e in json.loads(expiry_map_path.read_text())]
-    lot_tick = [LotTick(effective_from=date.fromisoformat(x["effective_from"]),
-                        lot=int(x["lot"]), tick=float(x["tick"]))
+    lot_tick = [LotTick(
+                    effective_from=date.fromisoformat(
+                        x.get("expiry_from") or x["effective_from"]),
+                    lot=int(x["lot"]), tick=float(x["tick"]),
+                    expiry_to=(date.fromisoformat(x["expiry_to"])
+                               if x.get("expiry_to") else None))
                 for x in json.loads(lot_tick_path.read_text())]
     fees = FeeSchedule.from_json(json.loads(fees_path.read_text()))
     contracts = None

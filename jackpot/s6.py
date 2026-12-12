@@ -23,7 +23,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 # --- frozen constants (spec section 2/3) ------------------------------------
@@ -71,9 +71,20 @@ class Session:
 
 @dataclass(frozen=True)
 class LotTick:
+    """Lot/tick for a contract. NSE lot revisions apply per contract
+    (by expiry/introduction), not by trade date — e.g. the 2025-01-30
+    monthly kept lot 25 while January-2025 weeklies traded at 75
+    (NSE/FAOP/64625). Lookup is therefore expiry-keyed: an entry covers
+    expiries in [expiry_from, expiry_to] (expiry_to None = open-ended).
+    `effective_from` is retained as the legacy alias of expiry_from."""
     effective_from: date
     lot: int
     tick: float
+    expiry_to: date | None = None
+
+    @property
+    def expiry_from(self) -> date:
+        return self.effective_from
 
 
 @dataclass(frozen=True)
@@ -84,50 +95,98 @@ class FeeComponent:
     flat: float = 0.0            # flat INR per order
     cap: float | None = None     # cap on the pct part, INR
     gst_applies: bool = False
+    rounding: str = ""           # '' = legacy (paise half-up when the schedule
+    # flag is set, else unrounded); 'ceil_rupee' | 'ceil_paisa' |
+    # 'half_up_paisa' | 'none' apply regardless of the legacy flag.
+
+
+def _round_amt(amt: float, mode: str) -> float:
+    d = Decimal(str(amt))
+    if mode == "ceil_rupee":
+        return float(d.quantize(Decimal("1"), rounding=ROUND_CEILING))
+    if mode == "ceil_paisa":
+        return float(d.quantize(Decimal("0.01"), rounding=ROUND_CEILING))
+    if mode == "half_up_paisa":
+        return float(d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    if mode == "none":
+        return amt
+    raise ValueError(f"unknown rounding mode: {mode!r}")
 
 
 @dataclass(frozen=True)
 class FeeSchedule:
-    """Date-effective charges are the caller's responsibility: pass the schedule
-    in force for the run window (spec section 4 gate 2 freezes one schedule)."""
-    components: tuple[FeeComponent, ...]
+    """Charges for one order leg. Supports date-effective regimes
+    (spec section 4 gate 2 freezes a date-effective schedule; the
+    frozen Dhan schedule selects rates by leg execution date):
+    `regimes` is a tuple of (from_date, to_date_or_None, components).
+    When regimes are present, `charges(..., day=...)` must be given
+    the leg date and raises if no regime covers it. Without regimes,
+    the flat `components` apply to every leg (legacy behavior)."""
+    components: tuple[FeeComponent, ...] = ()
     gst_pct: float = 0.0
     round_components_to_paise: bool = True
+    regimes: tuple = ()          # tuple[tuple[date, date | None, tuple[FeeComponent, ...]], ...]
+    gst_rounding: str = ""       # '' = legacy; else a _round_amt mode
 
-    def charges(self, side: str, price: float, qty: int) -> dict:
+    def _components_for(self, day: date | None) -> tuple[FeeComponent, ...]:
+        if not self.regimes:
+            return self.components
+        if day is None:
+            raise ValueError("date-effective fee schedule requires the leg date")
+        for frm, to, comps in self.regimes:
+            if frm <= day and (to is None or day <= to):
+                return comps
+        raise ValueError(f"no fee regime covers {day.isoformat()}")
+
+    def charges(self, side: str, price: float, qty: int,
+                day: date | None = None) -> dict:
         """Per-side charges for one order. Returns {component: amount, 'gst': g,
         'total': t}. GST applies to the sum of gst_applies components."""
         turnover = price * qty
         out: dict[str, float] = {}
         gst_base = 0.0
-        for c in self.components:
+        for c in self._components_for(day):
             if c.side not in (side, "both"):
                 continue
             amt = turnover * c.rate_pct / 100.0
             if c.cap is not None:
                 amt = min(amt, c.cap)
             amt += c.flat
-            if self.round_components_to_paise:
-                amt = float(Decimal(str(amt)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            if c.rounding:
+                amt = _round_amt(amt, c.rounding)
+            elif self.round_components_to_paise:
+                amt = _round_amt(amt, "half_up_paisa")
             out[c.name] = amt
             if c.gst_applies:
                 gst_base += amt
         gst = gst_base * self.gst_pct / 100.0
-        if self.round_components_to_paise:
-            gst = float(Decimal(str(gst)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        if self.gst_rounding:
+            gst = _round_amt(gst, self.gst_rounding)
+        elif self.round_components_to_paise:
+            gst = _round_amt(gst, "half_up_paisa")
         out["gst"] = gst
         out["total"] = sum(out.values())
         return out
 
     @classmethod
     def from_json(cls, obj: dict) -> "FeeSchedule":
-        comps = tuple(FeeComponent(
-            name=c["name"], side=c["side"], rate_pct=float(c.get("rate_pct", 0.0)),
-            flat=float(c.get("flat", 0.0)),
-            cap=(float(c["cap"]) if c.get("cap") is not None else None),
-            gst_applies=bool(c.get("gst_applies", False))) for c in obj["components"])
-        return cls(components=comps, gst_pct=float(obj.get("gst_pct", 0.0)),
-                   round_components_to_paise=bool(obj.get("round_components_to_paise", True)))
+        def comps_of(lst) -> tuple[FeeComponent, ...]:
+            return tuple(FeeComponent(
+                name=c["name"], side=c["side"], rate_pct=float(c.get("rate_pct", 0.0)),
+                flat=float(c.get("flat", 0.0)),
+                cap=(float(c["cap"]) if c.get("cap") is not None else None),
+                gst_applies=bool(c.get("gst_applies", False)),
+                rounding=str(c.get("rounding", ""))) for c in lst)
+        regimes = tuple(
+            (date.fromisoformat(r["from"]),
+             date.fromisoformat(r["to"]) if r.get("to") else None,
+             comps_of(r["components"]))
+            for r in obj.get("regimes", []))
+        return cls(components=comps_of(obj.get("components", [])),
+                   gst_pct=float(obj.get("gst_pct", 0.0)),
+                   round_components_to_paise=bool(obj.get("round_components_to_paise", True)),
+                   regimes=regimes,
+                   gst_rounding=str(obj.get("gst_rounding", "")))
 
 
 @dataclass
@@ -183,6 +242,28 @@ def lot_tick_on(table: list[LotTick], day: date) -> LotTick | None:
     for lt in table:
         if lt.effective_from <= day and (best is None or lt.effective_from > best.effective_from):
             best = lt
+    return best
+
+
+def lot_tick_for_expiry(table: list[LotTick], expiry: date) -> LotTick | None:
+    """Expiry-keyed lot/tick lookup. Among entries covering `expiry`
+    (expiry_from <= expiry <= expiry_to, open-ended when expiry_to is
+    None), the one with the greatest expiry_from wins; ties break to
+    the narrowest span, so a single-expiry override (e.g. the
+    2025-01-30 monthly at lot 25) beats a surrounding range."""
+    best = None
+    for lt in table:
+        if lt.expiry_from <= expiry and (lt.expiry_to is None or expiry <= lt.expiry_to):
+            if best is None:
+                best = lt
+                continue
+            if lt.expiry_from > best.expiry_from:
+                best = lt
+            elif lt.expiry_from == best.expiry_from:
+                lt_span = (lt.expiry_to or date.max) - lt.expiry_from
+                best_span = (best.expiry_to or date.max) - best.expiry_from
+                if lt_span < best_span:
+                    best = lt
     return best
 
 
@@ -267,7 +348,7 @@ def _get_bar(bars: dict[int, Bar] | None, minute: int) -> tuple[Bar | None, str]
 
 def simulate_exit(bars: dict[int, Bar] | None, f_e: float, h: float, tick: float,
                   qty: int, fees: FeeSchedule, entry_premium: float,
-                  entry_charges: float) -> dict:
+                  entry_charges: float, exit_day: date | None = None) -> dict:
     """Exit simulation on the next regular session (spec sections 2-3, 5).
 
     Returns a dict with exit_status completed|unresolved and, when completed,
@@ -303,7 +384,7 @@ def simulate_exit(bars: dict[int, Bar] | None, f_e: float, h: float, tick: float
         p_x = o
         f_x = sell_fill(o, h, tick)
         reason = "time"
-    exit_ch = fees.charges("sell", f_x, qty)
+    exit_ch = fees.charges("sell", f_x, qty, day=exit_day)
     exit_premium = f_x * qty
     gross = exit_premium - entry_premium
     net = gross - entry_charges - exit_ch["total"]
@@ -333,7 +414,8 @@ def _finish_unresolved(res: dict, entry_premium: float, entry_charges: float) ->
 
 
 def apply_stresses(res: dict, p_e: float, h: float, tick: float, qty: int,
-                   fees: FeeSchedule) -> dict:
+                   fees: FeeSchedule, entry_day: date | None = None,
+                   exit_day: date | None = None) -> dict:
     """Fill IS and both frozen stresses for a completed exit (spec section 5)."""
     f_e, f_x, p_x = res["_f_e"], res["f_x"], res["p_x"]
     ishort = qty * ((f_e - p_e) + (p_x - f_x))
@@ -342,8 +424,8 @@ def apply_stresses(res: dict, p_e: float, h: float, tick: float, qty: int,
     # stressed fills; return denominator stays at the base value.
     s1_f_e = p_e * (1.0 + h) + 2.0 * tick
     s1_f_x = max(0.0, p_x * (1.0 - h) - 2.0 * tick)
-    s1_entry_ch = fees.charges("buy", s1_f_e, qty)["total"]
-    s1_exit_ch = fees.charges("sell", s1_f_x, qty)["total"]
+    s1_entry_ch = fees.charges("buy", s1_f_e, qty, day=entry_day)["total"]
+    s1_exit_ch = fees.charges("sell", s1_f_x, qty, day=exit_day)["total"]
     s1_net = (s1_f_x - s1_f_e) * qty - s1_entry_ch - s1_exit_ch
     res.update(s1_f_e=s1_f_e, s1_f_x=s1_f_x, s1_net_pnl=s1_net,
                s1_r=s1_net / res["denominator"])
@@ -434,7 +516,7 @@ def run_engine(inp: EngineInputs, start: date | None = None,
             rows.append(row)
             continue
         # step 5: missing contract/execution inputs -> indeterminate
-        lt = lot_tick_on(inp.lot_tick, d)
+        lt = lot_tick_for_expiry(inp.lot_tick, expiry)
         if lt is None or lt.lot <= 0 or lt.tick <= 0:
             row.funnel_step = 5
             row.classification = "indeterminate_execution"
@@ -463,7 +545,7 @@ def run_engine(inp: EngineInputs, start: date | None = None,
         row.classification = "modeled_entry"
         p_e = eb.open
         f_e = buy_fill(p_e, inp.h, lt.tick)
-        entry_ch = fees_ch = inp.fees.charges("buy", f_e, lt.lot)
+        entry_ch = fees_ch = inp.fees.charges("buy", f_e, lt.lot, day=d)
         row.p_e, row.f_e = p_e, f_e
         row.entry_premium = f_e * lt.lot
         row.entry_charges = entry_ch["total"]
@@ -471,10 +553,12 @@ def run_engine(inp: EngineInputs, start: date | None = None,
         # step 7: exit on next regular session
         exit_bars = inp.options.get((expiry, row.strike, row.direction, exit_day))
         res = simulate_exit(exit_bars, f_e, inp.h, lt.tick, lt.lot, inp.fees,
-                            row.entry_premium, row.entry_charges)
+                            row.entry_premium, row.entry_charges,
+                            exit_day=exit_day)
         res["_f_e"] = f_e
         if res["exit_status"] == "completed":
-            apply_stresses(res, p_e, inp.h, lt.tick, lt.lot, inp.fees)
+            apply_stresses(res, p_e, inp.h, lt.tick, lt.lot, inp.fees,
+                           entry_day=d, exit_day=exit_day)
         row.funnel_step = 7
         row.classification = ("completed_trade" if res["exit_status"] == "completed"
                               else "unresolved_trade")
