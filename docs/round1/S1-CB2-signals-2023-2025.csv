@@ -1,0 +1,11 @@
+date,direction,compression_ratio,breakout_margin_pct,disposition
+2023-04-27,CE,0.6612,0.458,eligible
+2023-04-28,CE,0.6821,0.660,rule_ignored
+2023-05-04,CE,0.6674,0.323,eligible
+2024-06-25,CE,0.6886,0.245,eligible
+2024-07-09,CE,0.6765,0.067,eligible
+2024-07-12,CE,0.6301,0.281,eligible
+2024-07-18,CE,0.6274,0.479,eligible
+2024-08-29,CE,0.5556,0.108,eligible
+2024-08-30,CE,0.6124,0.215,rule_ignored
+2024-09-02,CE,0.5646,0.022,rule_ignored
